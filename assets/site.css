@@ -127,7 +127,9 @@ h2 { display: flex; align-items: center; font-size: clamp(1.55rem, 2.5vw, 2.08re
 .benchmark th { font-weight: 500; text-align: left; color: var(--soft); }
 .benchmark th:first-child { width: 3.1em; }
 .benchmark th.v25, .benchmark th.v26 { text-align: right; color: var(--ink); }
-.benchmark tr > :nth-child(2) { padding-right: 1.5em; }
+/* Keep the two numeric cells equally wide so both series use the same scale. */
+.benchmark tr > :nth-child(2) { padding-right: var(--half-gap, .75em); }
+.benchmark tr > :nth-child(3) { padding-left: var(--half-gap, .75em); }
 .benchmark td { text-align: right; padding: 0; white-space: nowrap; }
 .benchmark i { float: left; width: calc((100% - 7ch) * var(--n) / 180); margin-top: .4em; background: var(--compare); border-radius: 3px; height: .62em; }
 .benchmark .v25::before, .benchmark .v26::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: .47rem; border-radius: 2px; background: var(--compare); }
@@ -253,7 +255,7 @@ h2 { display: flex; align-items: center; font-size: clamp(1.55rem, 2.5vw, 2.08re
   .benchmark { padding: 16px 14px; margin-inline: -4px; }
   .benchmark table { font-size: .77rem; }
   .benchmark th:first-child { width: 2.6em; }
-  .benchmark tr > :nth-child(2) { padding-right: .9em; }
+  .benchmark { --half-gap: .45em; }
   .benchmark figcaption { font-size: .92rem; }
   .benchmark figcaption span,.benchmark p { font-size: .75rem; }
   .fork-title { margin-top: 35px; font-size: 1.2rem; }
