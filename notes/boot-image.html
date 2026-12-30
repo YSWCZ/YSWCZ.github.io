@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN" id="top">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>1.09 MiB 的启动镜像里有什么？ · YSWCZ</title>
+  <meta name="description" content="对照 hummer 的 UEFI 构建产物，把 Android Boot Header v4、压缩载荷和真机启动这三件事分开看。">
+  <meta name="theme-color" content="#0b1117">
+  <link rel="canonical" href="https://yswcz.github.io/notes/boot-image.html">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="1.09 MiB 的启动镜像里有什么？">
+  <meta property="og:url" content="https://yswcz.github.io/notes/boot-image.html">
+  <meta property="og:image" content="https://yswcz.github.io/assets/share.png">
+  <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/site.css">
+  <script src="../assets/site.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">跳到正文</a>
+  <header class="mast wrap">
+    <a class="brand" href="../" aria-label="YSWCZ 首页"><img src="../assets/mark.svg" width="34" height="34" alt="">YSWCZ</a>
+    <nav aria-label="主导航"><a href="../#projects">项目</a><a href="../#notes">笔记</a><a href="../#about">关于</a></nav>
+    <button class="theme" type="button" hidden aria-label="切换到浅色主题">
+      <svg class="sun icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+      <svg class="moon icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 14a9.3 9.3 0 0 1-11-11 9.3 9.3 0 1 0 11 11Z"/></svg>
+    </button>
+  </header>
+  <main class="wrap" id="main">
+    <article class="reading">
+      <div class="note-meta"><span>启动镜像</span><time datetime="2026-12-30">2026.12.30</time></div>
+      <h1>1.09 MiB 的启动镜像里有什么？</h1>
+      <p class="lead">把 3 MiB 的固件装进一个 1.09 MiB 的镜像，还多出一个启动头和一段引导代码。第一次看这三个文件的大小，很容易怀疑自己少下了点什么。</p>
+      <h2>先把三个文件放在一起</h2>
+      <p>这次我用的是 AnyLaySys 为一加 Ace 5 Pro（hummer）适配的 UEFI，固定在 <a href="https://github.com/AnyLaySys/uefi_oneplus_ace5_pro/tree/d18f3c7254faa79f105d889fa9f8fdcf67ac5f12">26.12.29P1 的源码</a>。在自己的 Fork 里，我让 GitHub Actions 把打包前后的文件一起留下。</p>
+      <figure>
+        <table>
+          <thead><tr><th scope="col">文件</th><th scope="col">字节数</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>BootShim.bin</code></th><td>128</td></tr>
+            <tr><th scope="row"><code>HUMMER_UEFI.fd</code></th><td>3,145,728</td></tr>
+            <tr><th scope="row"><code>hummer.img</code></th><td>1,138,688</td></tr>
+          </tbody>
+        </table>
+        <figcaption>来自这次 <a href="https://github.com/YSWCZ/uefi_oneplus_ace5_pro/actions/runs/52754272983">AArch64 RELEASE 构建</a>。这是三个文件的大小，不是三个相互独立的分区。</figcaption>
+      </figure>
+      <h2>答案藏在名叫 kernel 的字段里</h2>
+      <p>Android 启动镜像有一段通常用来放内核的区域。但在这份镜像里，<a href="https://github.com/AnyLaySys/uefi_oneplus_ace5_pro/blob/d18f3c7254faa79f105d889fa9f8fdcf67ac5f12/build_uefi.py#L200-L296">打包脚本</a>先把 BootShim 放在固件前面，再把两者一起用 gzip 压缩，最后把压缩结果当作 <code>kernel</code> 传给打包工具。</p>
+      <p>我按 v4 头里的长度字段取出这一段，得到 <strong>1,125,117 字节</strong>。解压后是 3,145,856 字节，刚好是 128 加 3,145,728。再把解压结果与两个原文件按顺序拼接的内容逐字节比较，完全一致。</p>
+      <p>剩下的空间包括启动头、对齐填充和其他格式字段。这里的 ramdisk 只有 5 字节，内容是 <code>dummy</code>。这份构建没有附带可供启动的 Linux 根文件系统或 Windows 安装镜像。</p>
+      <h2>我会把这三次检查分开记</h2>
+      <ol>
+        <li><strong>下载完整吗？</strong> 把本地 SHA-256 与这次构建记录的摘要对上，避免拿错包或下载不完整。</li>
+        <li><strong>打包正确吗？</strong> 检查启动头版本、字段边界和解压后的实际内容。文件名相同不代表载荷相同。</li>
+        <li><strong>设备能启动吗？</strong> 这要看真机的引导链、固件兼容性和硬件初始化。看到菜单和进入目标系统，也要分开记录。</li>
+      </ol>
+      <p>前两项已经核对。第三项不能从构建日志里读出来。下次再看到一份特别小的镜像，我会先问它装了什么，再问它有多大。</p>
+      <p>对照资料：<a href="https://github.com/YSWCZ/uefi_oneplus_ace5_pro/blob/f24164121e376464b215bea411a951edeec966d0/.github/workflows/build-hummer.yml">构建与校验步骤</a> · <a href="https://github.com/AnyLaySys/uefi_oneplus_ace5_pro/blob/d18f3c7254faa79f105d889fa9f8fdcf67ac5f12/Resources/Configs/hummer.toml">设备打包配置</a></p>
+      <nav class="note-end" aria-label="笔记导航"><a href="../#notes">← 所有笔记</a><a href="hard-links.html">下一篇：硬链接的开销 →</a></nav>
+    </article>
+  </main>
+  <footer class="wrap footer"><span>YSWCZ</span><a href="https://github.com/YSWCZ">GitHub ↗</a><a href="#top">回到顶部 ↑</a></footer>
+</body>
+</html>

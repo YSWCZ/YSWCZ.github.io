@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN" id="top">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>少查一次路径，硬链接能快多少？ · YSWCZ</title>
+  <meta name="description" content="在 Android 上比较 Btrfs-FUSE r25 与 r26 的硬链接创建耗时。三组配对测试中，两组更快，一组略慢。">
+  <meta name="theme-color" content="#0b1117">
+  <link rel="canonical" href="https://yswcz.github.io/notes/hard-links.html">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="少查一次路径，硬链接能快多少？">
+  <meta property="og:url" content="https://yswcz.github.io/notes/hard-links.html">
+  <meta property="og:image" content="https://yswcz.github.io/assets/share.png">
+  <link rel="icon" href="../assets/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/site.css">
+  <script src="../assets/site.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">跳到正文</a>
+  <header class="mast wrap">
+    <a class="brand" href="../" aria-label="YSWCZ 首页"><img src="../assets/mark.svg" width="34" height="34" alt="">YSWCZ</a>
+    <nav aria-label="主导航"><a href="../#projects">项目</a><a href="../#notes">笔记</a><a href="../#about">关于</a></nav>
+    <button class="theme" type="button" hidden aria-label="切换到浅色主题">
+      <svg class="sun icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+      <svg class="moon icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 14a9.3 9.3 0 0 1-11-11 9.3 9.3 0 1 0 11 11Z"/></svg>
+    </button>
+  </header>
+  <main class="wrap" id="main">
+    <article class="reading">
+      <div class="note-meta"><span>文件系统</span><time datetime="2026-12-15">2026.12.15</time></div>
+      <h1>少查一次路径，硬链接能快多少？</h1>
+      <p class="lead">三个结果：少了 33.10 微秒，多了 2.71 微秒，少了 41.29 微秒。要是只把最后一组写进发行说明，这个故事就太好讲了。</p>
+      <h2>给同一份文件起第二个名字</h2>
+      <p>假设目录里有个文件叫 <code>a</code>，给它加一个硬链接 <code>b</code>。现在有两个名字，却只有一个文件。改动 <code>a</code> 的内容，从 <code>b</code> 也应该能读到。</p>
+      <p>在 Android 的用户态 Btrfs 工具里，创建链接后，FUSE 前端要把新名字指向的文件信息回报给系统。r25 会按新路径再查一遍属性，再查一次 inode 哈希表。可是前端手里已经有一个指向源文件的描述符。</p>
+      <p>于是 r26 改用 <code>fstat</code> 直接读取这个描述符的当前属性，复用已有的 FUSE inode。<strong>省下的是按名字找文件的过程。</strong>链接计数仍然得重新读取，创建失败也要原样报告错误。</p>
+      <h2>同一台手机，三次配对</h2>
+      <p>每个版本都用三个新建的 tmpfs 临时镜像，每个镜像跑九批，每批创建 256 个硬链接，随后删除。去掉第一批，取余下各批的中位数。第二组交换了两个版本的运行顺序。</p>
+      <figure>
+        <table>
+          <thead><tr><th scope="col">组别</th><th scope="col">r25</th><th scope="col">r26</th><th scope="col">耗时变化</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">01</th><td>165.44</td><td>132.34</td><td>−33.10</td></tr>
+            <tr><th scope="row">02</th><td>122.37</td><td>125.08</td><td>+2.71</td></tr>
+            <tr><th scope="row">03</th><td>150.05</td><td>108.76</td><td>−41.29</td></tr>
+          </tbody>
+        </table>
+        <figcaption>单位：微秒 / 次，包含宿主请求往返。变化量为 r26 减去 r25，负值表示耗时缩短。</figcaption>
+      </figure>
+      <h2>第二组为什么更慢？</h2>
+      <p>只有三组数据，我没法把这 2.71 微秒归因于某个具体因素。可能有调度波动，但运行顺序变了并不能证明是顺序导致的。能独立确认的，是探针看到成功创建链接后的属性查询从 <code>fstatat</code> 变成了 <code>fstat</code>，而不是少了一次系统调用。</p>
+      <p>对我来说，更重要的是改完之后同名冲突依旧报错，源文件改名后照样能建立链接，两个名字看到的内容也一致。否则省下的几十微秒没有意义。</p>
+      <p>这些结果只适用于这次单机临时镜像测试，不能换算成真实闪存的吞吐提升。<a href="https://github.com/YSWCZ/btrfs-fuse-android/releases/tag/arm64-perf26-20261215.1">r26 仍是实验版</a>。想看验证范围、低内存测试和没有覆盖的情况，可以看<a href="https://github.com/YSWCZ/btrfs-fuse-android/blob/67eae913d84356658f2dfa42ea6215adbdb76dc5/btrfs-arm64-multi/PERF26-RELEASE.md">完整测试记录</a>。</p>
+      <nav class="note-end" aria-label="笔记导航"><a href="../#notes">← 所有笔记</a><a href="boot-image.html">另一篇：启动镜像的大小 →</a></nav>
+    </article>
+  </main>
+  <footer class="wrap footer"><span>YSWCZ</span><a href="https://github.com/YSWCZ">GitHub ↗</a><a href="#top">回到顶部 ↑</a></footer>
+</body>
+</html>
